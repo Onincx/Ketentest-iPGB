@@ -179,6 +179,7 @@
 
     <!-- SUBTAB: Ketentest -->
     <div id="dashsub-ketentest">
+      <div id="ndDash"></div>
       <!-- Formele afsluiting: Go/No-go -->
       <div id="gonogoSectie" style="margin-bottom:24px;"></div>
 
@@ -266,7 +267,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="js/supabase-config.js?v=49"></script>
+  <script src="js/supabase-config.js?v=50"></script>
   <script>
     let currentUser = null, currentProfile = null, effectiefOrgId = null;
     let scenarios = [], activities = [], results = [], users = [], orgs = [], latestBevindingByActivity = {}, allBevindingen = [], gonogoData = [];
@@ -704,6 +705,7 @@
       document.getElementById('ds-pct').textContent = pct + '%';
       document.getElementById('ds-bar').style.width = pct + '%';
 
+      veilig('Nieuw ontwerp: overzicht', renderNdDashboard);
       veilig('Voortgang per organisatie', renderOrgProgress);
       veilig('Keten-bottleneck', renderKetenBottleneck);
       veilig('Voortgang per flow', renderFlowProgress);
@@ -717,6 +719,60 @@
       document.getElementById('lastUpdated').textContent =
         'Laatst bijgewerkt: ' + new Date().toLocaleString('nl-NL');
     }
+
+
+    // ============================================================
+    // NIEUW ONTWERP: KPI-rij + heatmap (flow × organisatie)
+    // Wordt alleen getoond als het nieuwe ontwerp aanstaat (body.nd).
+    // Gebruikt dezelfde data en telregels als de rest van het dashboard.
+    // ============================================================
+    function ndEsc(x) { return (x == null ? '' : String(x)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function renderNdDashboard() {
+      const host = document.getElementById('ndDash');
+      if (!host) return;
+      if (!document.body.classList.contains('nd') || !activeKetentest) { host.innerHTML = ''; return; }
+      const st = computeDashboardStats();
+      const afgewezen = getRejectedScenarioIds();
+      const bevOpen = allBevindingen.filter(b => !['hertest_ok', 'vervallen'].includes(b.status)).length;
+      const kpi = (label, waarde, extra, kleur) => `<div class="nd-kpi" style="border-top-color:${kleur || '#026e06'};"><div class="nd-kpi-l">${label}</div><div class="nd-kpi-n">${waarde}</div>${extra || ''}</div>`;
+      const balk = `<div class="nd-bar"><i style="width:${st.totalActs ? Math.round(st.okActs / st.totalActs * 100) : 0}%;background:#1b7f2a"></i><i style="width:${st.totalActs ? Math.round(st.nokActs / st.totalActs * 100) : 0}%;background:#c0392b"></i></div>`;
+      const kpis = `<div class="nd-kpis">
+        ${kpi('Voortgang', st.pct + '%', balk)}
+        ${kpi("Scenario's volledig OK", `${st.okScenarios} / ${st.includedScenarios.length}`)}
+        ${kpi('Open bevindingen', bevOpen, '', bevOpen ? '#c0392b' : '#026e06')}
+        ${kpi('Flows wachten op besluit', st.flowsWachten, '', st.flowsWachten ? '#f5a624' : '#026e06')}
+        ${kpi('Flows afgerond', `${st.flowsAfgerond} / ${st.flowsMeegeteld}`)}
+      </div>`;
+
+      // Heatmap: rijen = flows die meedoen, kolommen = organisaties met activiteiten.
+      const flowRijen = flows.filter(f => getFlowStatus(f.id) !== 'nee')
+        .sort((a, b) => (a.nummer ?? 0) - (b.nummer ?? 0));
+      const orgIdsMetActs = new Set();
+      activities.forEach(a => { if (!afgewezen.has(a.scenario_id)) { if (a.organisation_id) orgIdsMetActs.add(a.organisation_id); if (a.acceptant_org_id) orgIdsMetActs.add(a.acceptant_org_id); } });
+      const kolommen = orgs.filter(o => orgIdsMetActs.has(o.id)).sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+      const tel = (acts) => ({ t: acts.length, ok: acts.filter(a => getResult(a.id) === 'ok').length, nok: acts.filter(a => getResult(a.id) === 'nok').length });
+      let rijenHtml = flowRijen.map(f => {
+        const sids = new Set(flowNodes.filter(n => n.flow_id === f.id).map(n => n.scenario_id));
+        const fActs = activities.filter(a => sids.has(a.scenario_id));
+        const tot = tel(fActs);
+        const cellen = kolommen.map(o => {
+          const acts = fActs.filter(a => a.organisation_id === o.id || a.acceptant_org_id === o.id);
+          if (!acts.length) return '<td class="nd-c nd-na">–</td>';
+          const c = tel(acts);
+          const kls = c.nok ? 'nd-nok' : (c.ok === c.t ? 'nd-ok' : (c.ok ? 'nd-bezig' : 'nd-open'));
+          return `<td class="nd-c ${kls}" title="${ndEsc(o.name)}: ${c.ok} OK, ${c.nok} NOK, ${c.t - c.ok - c.nok} open">${c.ok}/${c.t}${c.nok ? ' · ' + c.nok + ' NOK' : ''}</td>`;
+        }).join('');
+        const pct = tot.t ? Math.round((tot.ok + tot.nok) / tot.t * 100) : 0;
+        return `<tr><th class="nd-rij" scope="row">${ndEsc(flowLabel(f))}</th>${cellen}<td class="nd-tot">${pct}%</td></tr>`;
+      }).join('');
+      const heatmap = flowRijen.length && kolommen.length ? `<div class="nd-card">
+        <div class="nd-hm-kop"><h3>Voortgang per flow en organisatie</h3><span class="nd-leg"><i class="nd-ok"></i>alles OK <i class="nd-bezig"></i>bezig <i class="nd-open"></i>open <i class="nd-nok"></i>NOK</span></div>
+        <div style="overflow-x:auto;"><table class="nd-hm"><thead><tr><th></th>${kolommen.map(o => `<th>${ndEsc(o.name)}</th>`).join('')}<th>Totaal</th></tr></thead><tbody>${rijenHtml}</tbody></table></div>
+        <p class="nd-noot">Elke cel: aantal activiteiten op OK / totaal van die organisatie in die flow (als verantwoordelijke of acceptant). Flows die door alle partijen zijn afgewezen tellen niet mee.</p>
+      </div>` : '';
+      host.innerHTML = kpis + heatmap;
+    }
+    document.addEventListener('nd-actief', () => { try { if (activities.length || flows.length) renderNdDashboard(); } catch (e) { console.error(e); } });
 
     // Per organisatie: bij hoeveel scenario's ligt de bal nú bij hen
     // (de eerstvolgende niet-afgeronde activiteit is van hen), en bij
