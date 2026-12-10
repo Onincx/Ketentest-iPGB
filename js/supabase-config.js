@@ -1021,7 +1021,7 @@ function _ndPasToe() {
   body.classList.add('nd');
   if (!document.getElementById('nd-css')) {
     const l = document.createElement('link');
-    l.id = 'nd-css'; l.rel = 'stylesheet'; l.href = 'css/nieuw-ontwerp.css?v=1';
+    l.id = 'nd-css'; l.rel = 'stylesheet'; l.href = 'css/nieuw-ontwerp.css?v=2';
     document.head.appendChild(l);
     const f = document.createElement('link');
     f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap';
@@ -1066,9 +1066,11 @@ function _ndPasToe() {
   });
   scrim.addEventListener('click', () => body.classList.remove('nd-open'));
 }
+
 function ontwerpToepassen() {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _ndPasToe, { once: true });
-  else _ndPasToe();
+  const klaar = () => { _ndPasToe(); document.dispatchEvent(new Event('nd-actief')); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', klaar, { once: true });
+  else klaar();
 }
 // Wordt aangeroepen zodra de actieve ketentest bekend is.
 function ontwerpSynchroniseer(ketentest) {
