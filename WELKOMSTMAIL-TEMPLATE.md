@@ -1,4 +1,4 @@
-# Welkomstmail-sjabloon — nieuwe gebruiker Ketentestmonitor PGB
+# Welkomstmail-sjabloon — nieuwe gebruiker Ketentest Bemiddelingsregister
 
 Kopieer onderstaande tekst in je e-mailprogramma en vul de tussen `[ ]`
 staande gegevens in. De twee alinea's onder "Jouw rol" zijn losse
@@ -7,7 +7,7 @@ tekstblokken — gebruik alleen de alinea die bij de toegekende rol hoort
 
 ---
 
-**Onderwerp:** Toegang tot het Ketentestmonitor PGB-platform
+**Onderwerp:** Toegang tot het Ketentest Bemiddelingsregister-platform
 
 Beste [naam],
 
@@ -16,7 +16,7 @@ Bemiddelingsregister. Hieronder vind je je inloggegevens en een korte
 uitleg over wat je in de tool kunt doen.
 
 **Inloggen**
-- Website: [URL, bijv. https://ketentestmonitor-pgb.vercel.app]
+- Website: [URL, bijv. https://ketentest-bemiddelingsregister.vercel.app]
 - Inlognaam: [inlognaam]
 - Tijdelijk wachtwoord: [tijdelijk wachtwoord]
 
