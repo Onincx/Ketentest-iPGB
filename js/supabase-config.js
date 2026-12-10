@@ -425,7 +425,7 @@ async function ensureActiveKetentest() {
     setActiveKetentestId(active.id);
   }
 
-  ontwerpSynchroniseer(active);
+  ontwerpSynchroniseer(active, all);
   return { active, all };
 }
 
@@ -1021,7 +1021,7 @@ function _ndPasToe() {
   body.classList.add('nd');
   if (!document.getElementById('nd-css')) {
     const l = document.createElement('link');
-    l.id = 'nd-css'; l.rel = 'stylesheet'; l.href = 'css/nieuw-ontwerp.css?v=2';
+    l.id = 'nd-css'; l.rel = 'stylesheet'; l.href = 'css/nieuw-ontwerp.css?v=5';
     document.head.appendChild(l);
     const f = document.createElement('link');
     f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap';
@@ -1029,6 +1029,7 @@ function _ndPasToe() {
   }
   const nav = document.querySelector('.topnav');
   // De flow-pagina heeft een vaste bovenbalk met eigen layout: daar alleen kleuren.
+  if (nav && getComputedStyle(nav).position === 'fixed') body.classList.add('nd-lite');
   if (!nav || getComputedStyle(nav).position === 'fixed' || document.getElementById('ndSide')) return;
 
   const side = document.createElement('aside');
@@ -1058,6 +1059,7 @@ function _ndPasToe() {
   body.appendChild(scrim);
 
   // Voorbeeld/handmatige footer voor pagina's zonder eigen footer is niet nodig; bestaande footer wordt alleen herkleurd.
+  document.addEventListener('click', e => { if (e.target && e.target.id === 'bevindingModalOverlay' && document.body.classList.contains('nd')) e.target.remove(); });
   const klein = () => window.matchMedia('(max-width: 900px)').matches;
   if (!klein()) { try { if (localStorage.getItem('nd_collapsed') === '1') body.classList.add('nd-collapsed'); } catch (e) {} }
   burger.addEventListener('click', () => {
@@ -1065,6 +1067,74 @@ function _ndPasToe() {
     else { const c = body.classList.toggle('nd-collapsed'); try { localStorage.setItem('nd_collapsed', c ? '1' : '0'); } catch (e) {} }
   });
   scrim.addEventListener('click', () => body.classList.remove('nd-open'));
+  ndBouwZoekveld(nav, burger);
+  if (window._ndKeuzeData) ndBouwKetentestKeuze(window._ndKeuzeData.all, window._ndKeuzeData.active);
+}
+
+// Zoekveld in de menubalk: scenario's, flows en bevindingen van de actieve ketentest.
+function ndBouwZoekveld(nav, ankerNa) {
+  if (document.getElementById('ndZoek')) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'nd-zoek'; wrap.id = 'ndZoek';
+  wrap.innerHTML = '<input type="search" id="ndZoekInput" placeholder="Zoeken…" autocomplete="off" aria-label="Zoeken"><div class="nd-zoek-res" id="ndZoekRes" style="display:none;"></div>';
+  ankerNa.after(wrap);
+  const input = wrap.querySelector('input'), res = wrap.querySelector('#ndZoekRes');
+  let index = null, bezig = null;
+  const esc2 = x => (x == null ? '' : String(x)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  async function laad() {
+    if (index) return index;
+    if (bezig) return bezig;
+    bezig = (async () => {
+      const kt = await ensureActiveKetentest();
+      if (!kt) return (index = []);
+      const kid = kt.active.id;
+      const [sc, fl, bv] = await Promise.all([
+        sb.from('scenarios').select('id,code,title').eq('ketentest_id', kid),
+        sb.from('flows').select('id,name,nummer').eq('ketentest_id', kid),
+        sb.from('bevindingen').select('id,bevinding_nummer,titel').eq('ketentest_id', kid),
+      ]);
+      index = [
+        ...(sc.data || []).map(x => ({ t: "Scenario", label: `${x.code} — ${x.title || ''}`, zoek: `${x.code} ${x.title || ''}`, href: 'app.html?scenario=' + encodeURIComponent(x.id) })),
+        ...(fl.data || []).map(x => ({ t: 'Flow', label: flowLabel(x), zoek: `${x.nummer ?? ''} ${x.name || ''} flow`, href: 'flow.html?flow=' + encodeURIComponent(x.id) })),
+        ...(bv.data || []).map(x => ({ t: 'Bevinding', label: `B${x.bevinding_nummer} — ${x.titel || ''}`, zoek: `b${x.bevinding_nummer} ${x.titel || ''}`, href: 'admin.html?tab=nok&bevinding=' + encodeURIComponent(x.id) })),
+      ];
+      return index;
+    })();
+    return bezig;
+  }
+  async function toon() {
+    const q = input.value.trim().toLowerCase();
+    if (q.length < 2) { res.style.display = 'none'; return; }
+    const lijst = await laad();
+    const delen = q.split(/\s+/);
+    const treffers = lijst.filter(x => { const z = x.zoek.toLowerCase(); return delen.every(d => z.includes(d)); }).slice(0, 10);
+    res.innerHTML = treffers.length
+      ? treffers.map(x => `<a href="${x.href}"><span class="nd-zoek-t">${x.t}</span>${esc2(x.label)}</a>`).join('')
+      : '<div class="nd-zoek-leeg">Niets gevonden</div>';
+    res.style.display = '';
+  }
+  input.addEventListener('focus', () => { laad(); });
+  input.addEventListener('input', toon);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { res.style.display = 'none'; input.blur(); }
+    if (e.key === 'Enter') { const a = res.querySelector('a'); if (a) location.href = a.getAttribute('href'); }
+  });
+  document.addEventListener('click', e => { if (!wrap.contains(e.target)) res.style.display = 'none'; });
+}
+
+// Ketentest kiezen in de menubalk (alleen als je er meer dan één mag zien).
+function ndBouwKetentestKeuze(all, active) {
+  window._ndKeuzeData = { all, active };
+  const nav = document.querySelector('.topnav');
+  if (!nav || !document.body.classList.contains('nd') || document.getElementById('ndKeuze') || !all || all.length < 2) return;
+  const sel = document.createElement('select');
+  sel.id = 'ndKeuze'; sel.className = 'nd-keuze'; sel.setAttribute('aria-label', 'Ketentest');
+  sel.innerHTML = all.map(k => `<option value="${k.id}" ${k.id === active.id ? 'selected' : ''}>${(k.naam || '').replace(/</g, '&lt;')}${k.status === 'afgesloten' ? ' (afgesloten)' : ''}</option>`).join('');
+  sel.addEventListener('change', () => { setActiveKetentestId(sel.value); location.reload(); });
+  const anker = document.getElementById('ndZoek') || nav.firstChild;
+  anker.after ? anker.after(sel) : nav.appendChild(sel);
+  const label = document.getElementById('ketentestLabel');
+  if (label) label.classList.add('nd-verberg');
 }
 
 function ontwerpToepassen() {
@@ -1073,13 +1143,15 @@ function ontwerpToepassen() {
   else klaar();
 }
 // Wordt aangeroepen zodra de actieve ketentest bekend is.
-function ontwerpSynchroniseer(ketentest) {
+function ontwerpSynchroniseer(ketentest, alle) {
   try {
     const vlag = !!(ketentest && ketentest.nieuw_ontwerp);
     if (ketentest && ketentest.id) localStorage.setItem(_ndSleutel(ketentest.id), vlag ? '1' : '0');
     const wil = vlag || ontwerpVoorbeeldActief();
     const heeft = document.body && document.body.classList.contains('nd');
+    if (alle) window._ndKeuzeData = { all: alle, active: ketentest };
     if (wil && !heeft) ontwerpToepassen();
+    else if (wil && heeft && alle) ndBouwKetentestKeuze(alle, ketentest);
     else if (!wil && heeft && !sessionStorage.getItem('nd_herlaad')) {
       // Stond nog aan vanuit de cache maar is inmiddels uitgezet: eenmalig herladen.
       sessionStorage.setItem('nd_herlaad', '1'); location.reload();
